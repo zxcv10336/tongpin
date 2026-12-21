@@ -29,6 +29,8 @@ public class State {
     public LinkedHashMap<String, JSONObject> smses = new LinkedHashMap<>();
     /** 每个人最近一次上报的位置。 */
     public LinkedHashMap<String, JSONObject> locs = new LinkedHashMap<>();
+    /** 每个人最近上报的手机状态（权限、电量、后台抓取）。 */
+    public LinkedHashMap<String, JSONObject> stats = new LinkedHashMap<>();
     /** 每个人最近收到的通知，新的在前。 */
     public LinkedHashMap<String, ArrayList<JSONObject>> notis = new LinkedHashMap<>();
     public String start = "";
@@ -82,6 +84,9 @@ public class State {
                 }
                 case "use":
                     s.uses.put(o.optString("dev"), o);
+                    break;
+                case "stat":
+                    s.stats.put(o.optString("dev"), o);
                     break;
                 case "sms":
                     s.smses.put(o.optString("dev"), o);

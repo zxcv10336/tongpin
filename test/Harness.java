@@ -54,10 +54,19 @@ public class Harness {
         mine.add(ev("loc", new JSONObject().put("dev", "m").put("lat", 36.088).put("lng", 111.519)
                 .put("acc", 35).put("ts", now - 180000L)));
 
+        mine.add(ev("stat", new JSONObject().put("dev", "m").put("batt", 62).put("pBg", true)
+                .put("sLoc", true).put("bgMin", 15).put("v", "1.7.0")));
+
         mine.add(ev("noti", new JSONObject().put("dev", "m").put("a", "微信").put("h", "张三")
                 .put("b", "在吗").put("ts", now - 300000L)));
+        mine.add(ev("stat", new JSONObject().put("dev", "m").put("batt", 62).put("pBg", true)
+                .put("sLoc", true).put("bgMin", 15).put("v", "1.7.0")));
+
         mine.add(ev("noti", new JSONObject().put("dev", "m").put("a", "QQ").put("h", "产品交流群")
                 .put("b", "明天几点开会").put("ts", now - 120000L)));
+        mine.add(ev("stat", new JSONObject().put("dev", "m").put("batt", 62).put("pBg", true)
+                .put("sLoc", true).put("bgMin", 15).put("v", "1.7.0")));
+
         mine.add(ev("noti", new JSONObject().put("dev", "m").put("a", "淘宝").put("h", "订单提醒")
                 .put("b", "你买的东西已发货").put("ts", now - 60000L)));
 
@@ -118,6 +127,10 @@ public class Harness {
             check("号码是打码的", "138****1234".equals(first.optString("a")), first.optString("a"));
             check("正文同步了", "晚上一起吃饭？".equals(first.optString("b")), first.optString("b"));
         }
+
+        JSONObject stt = s.stats.get("m");
+        check("手机状态到了", stt != null && stt.optInt("batt") == 62 && stt.optBoolean("pBg"),
+                stt == null ? "null" : "电量" + stt.optInt("batt") + " 后台定位=" + stt.optBoolean("pBg") + " 间隔" + stt.optInt("bgMin"));
 
         JSONObject lc = s.locs.get("m");
         check("位置到了", lc != null && Math.abs(lc.optDouble("lat") - 36.088) < 1e-6,

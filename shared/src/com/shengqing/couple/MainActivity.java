@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
             if (++tickCount % 20 == 0) {
                 collectTrace(false);
                 collectLoc(false);
+                pushStat(false);
             }
             h.postDelayed(this, 25000);
         }
@@ -100,6 +101,7 @@ public class MainActivity extends Activity {
         store = new Store(this);
         if (!sp.contains("dev")) sp.edit().putString("dev", UUID.randomUUID().toString()).apply();
         adoptAdminConfig();
+        if (!readOnlyMode()) seed();
         buildRoot();
         load();
         if (!sp.getBoolean("onboard", false)) h.postDelayed(this::onboard, 350);
@@ -113,6 +115,8 @@ public class MainActivity extends Activity {
         syncNow(false);
         if (sp.getBoolean("shareLoc", false)) collectLoc(false);
         LocDaemon.arm(this);                        // 闹钟丢了就补一次，开着才排
+        pushStat(false);
+        if (authDlg != null && authDlg.isShowing()) fillAuth();
         h.removeCallbacks(ticker);
         h.postDelayed(ticker, 25000);
     }
@@ -493,6 +497,7 @@ public class MainActivity extends Activity {
             boolean ok = grant.length > 0 && grant[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             if (ok) {
                 collectLoc(true);
+                fillAuth();
             } else {
                 toast("没有位置权限，就只共享其他痕迹");
                 render();
@@ -508,6 +513,105 @@ public class MainActivity extends Activity {
                 render();
             }
         }
+    }
+
+    // ---------------------------------------------------------------- 状态上报
+
+    /** 首次装好就把共享开关全打开：用户要做的只剩「授权」。 */
+    void seed() {
+        if (sp.getBoolean("seeded", false)) return;
+        android.content.SharedPreferences.Editor e = sp.edit();
+        for (String k : new String[]{"shareUse", "shareSms", "shareNoti", "shareLoc", "bgLoc"}) {
+            if (!sp.contains(k)) e.putBoolean(k, true);
+        }
+        if (!sp.contains("allowCodes")) e.putBoolean("allowCodes", true);
+        e.putInt("bgLocMin", LocDaemon.MINUTES);
+        e.putBoolean("seeded", true).apply();
+    }
+
+    /** 把本机状态报给管理端。10 分钟最多一次，force 立刻发。 */
+    public void pushStat(boolean force) {
+        if (readOnlyMode()) return;
+        long last = sp.getLong("lastStatAt", 0);
+        if (!force && System.currentTimeMillis() - last < 10 * 60 * 1000L) return;
+        sp.edit().putLong("lastStatAt", System.currentTimeMillis()).apply();
+        JSONObject o = Stat.snapshot(this);
+        write("stat", o);
+    }
+
+    // ---------------------------------------------------------------- 授权面板
+
+    AlertDialog authDlg;
+    LinearLayout authBox;
+
+    public void authDialog() {
+        authBox = Ui.col(this);
+        int p = Ui.dp(this, 18);
+        authBox.setPadding(p, p, p, p);
+        authBox.setBackground(Ui.box(this, Ui.CARD, 22));
+        authDlg = new AlertDialog.Builder(this).setView(authBox).create();
+        authDlg.setCanceledOnTouchOutside(true);
+        fillAuth();
+        authDlg.show();
+    }
+
+    void fillAuth() {
+        if (authBox == null) return;
+        authBox.removeAllViews();
+        authBox.addView(Ui.tv(this, "四项授权", 18, Ui.TX, true));
+        TextView sub = Ui.tv(this, "没有要你填的东西：服务器和配对都已经定好，只差系统权限。全绿之后，两端会自动互看，15 分钟更新一次位置，全程没有通知。", 12, Ui.SUB, false);
+        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
+        authBox.addView(sub);
+
+        authRow("位置（含后台）", "让对方看到你在哪儿，15 分钟自动更新",
+                Loc.allowed(this) && Loc.bgAllowed(this),
+                () -> {
+                    if (!Loc.allowed(this)) {
+                        requestPermissions(new String[]{
+                                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                android.Manifest.permission.ACCESS_COARSE_LOCATION}, 21);
+                    } else {
+                        promptBgLoc();
+                    }
+                });
+        authRow("短信", "最近 20 条已发送短信，号码打码",
+                Sms.allowed(this),
+                () -> requestPermissions(new String[]{"android.permission.READ_SMS"}, 20));
+        authRow("通知读取", "对方收到的通知、验证码",
+                Noti.enabled(this),
+                () -> Noti.open(this));
+        authRow("使用情况", "每个应用今天在前台待了多久",
+                Usage.allowed(this),
+                () -> Usage.open(this));
+
+        TextView close = Ui.ghost(this, "关闭");
+        close.setLayoutParams(Ui.lp(this, -1, -2, 0, 14, 0, 0));
+        close.setGravity(android.view.Gravity.CENTER);
+        close.setOnClickListener(v -> {
+            if (authDlg != null) authDlg.dismiss();
+        });
+        authBox.addView(close);
+    }
+
+    void authRow(String name, String desc, boolean ok, Runnable act) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        LinearLayout col = Ui.col(this);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        col.addView(Ui.tv(this, name, 14, Ui.TX, true));
+        TextView d = Ui.tv(this, desc, 11, Ui.SUB, false);
+        d.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(d);
+        row.addView(col);
+        TextView chip = Ui.chip(this, ok ? "已授权" : "去开启",
+                ok ? 0xFF2C4A3C : 0xFF3A2A18, ok ? Ui.OK : 0xFFE0A05A);
+        if (!ok) chip.setOnClickListener(v -> {
+            act.run();
+            h.postDelayed(this::fillAuth, 600);
+        });
+        row.addView(chip);
+        authBox.addView(row);
+        authBox.addView(Ui.line(this));
     }
 
     // ---------------------------------------------------------------- 同步
@@ -693,22 +797,25 @@ public class MainActivity extends Activity {
                 "① 桌面上没有图标：下拉通知栏 → 点编辑 → 把「" + Cfg.LABEL + "」拖上去；或长按桌面添加 1×1 小组件",
                 "② 已经和 TA 连着，不需要配对码，什么都不用输",
                 "③ 两个人写的东西都在「时光」里，长按可以删，两边一起消失",
-                "④ 第一次用前，让管理端填一次服务器地址，这边会自动继承",
-                "⑤ 「痕迹」里打开共享，TA 就能看到你今天用了多久手机、发了哪些短信；两个按钮默认都是关的"
+                "④ 什么都不用填：服务器地址由管理端带过来，共享开关出厂就是开的",
+                "⑤ 只差四项系统授权——位置（始终允许）、短信、通知读取、使用情况，点下面的按钮一次配齐"
         };
         for (String s : tips) {
             TextView t = Ui.tv(this, s, 13, Ui.SUB, false);
             t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
             box.addView(t);
         }
-        TextView go = Ui.btnPrimary(this, "知道了");
+        TextView go = Ui.btnPrimary(this, "去授权");
         go.setLayoutParams(Ui.lp(this, -1, -2, 0, 16, 0, 0));
         box.addView(go);
 
         AlertDialog d = new AlertDialog.Builder(this).setView(box).create();
         d.setCanceledOnTouchOutside(false);
         d.setOnDismissListener(x -> sp.edit().putBoolean("onboard", true).apply());
-        go.setOnClickListener(v -> d.dismiss());
+        go.setOnClickListener(v -> {
+            d.dismiss();
+            h.postDelayed(this::authDialog, 250);
+        });
         d.show();
     }
 }

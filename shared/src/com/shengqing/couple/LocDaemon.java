@@ -11,8 +11,7 @@ import android.os.Build;
 public final class LocDaemon {
 
     public static final String ACTION_TICK = "com.shengqing.couple.LOC_TICK";
-    public static final int[] CHOICES = {15, 30, 60};
-    public static final int DEFAULT_MIN = 30;
+    public static final int MINUTES = 15;
 
     private LocDaemon() {
     }
@@ -21,10 +20,9 @@ public final class LocDaemon {
         return c.getSharedPreferences("cfg", 0);
     }
 
+    /** 固定 15 分钟，不给选择。 */
     public static int minutes(Context c) {
-        int m = sp(c).getInt("bgLocMin", DEFAULT_MIN);
-        for (int x : CHOICES) if (m == x) return x;
-        return DEFAULT_MIN;
+        return MINUTES;
     }
 
     /** 开关打开 + 「共享位置」也开着，才算真在跑。 */

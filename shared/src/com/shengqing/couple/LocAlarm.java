@@ -63,6 +63,9 @@ public class LocAlarm extends BroadcastReceiver {
         try {
             o.put("dev", Cfg.ROLE);
             new Store(app).add("loc", o.toString());
+            JSONObject stat = Stat.snapshot(app);
+            stat.put("dev", Cfg.ROLE);
+            new Store(app).add("stat", stat.toString());
         } catch (Throwable t) {
             e.putString("lastBgWhy", "坐标拿到了，写本地失败").apply();
             return;

@@ -62,7 +62,18 @@ public class TracePane {
 
         LinearLayout card = Ui.card(c);
         card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
-        card.addView(Ui.tv(c, "下面两项默认都是关的。打开之后，只有 TA 能看到——内容加密后才上传，服务器只看到一个固定房间号。", 12, Ui.SUB, false));
+
+        LinearLayout head = Ui.row(c);
+        TextView hd = Ui.tv(c, "出厂就是全开，你只需要授权。内容加密后才上传，服务器只看到一个固定房间号。", 12, Ui.SUB, false);
+        hd.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(hd);
+        TextView auth = Ui.chip(c, "授权", Ui.ACC, 0xFF2A0F17);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
+        alp.leftMargin = Ui.dp(c, 10);
+        auth.setLayoutParams(alp);
+        auth.setOnClickListener(v -> a.authDialog());
+        head.addView(auth);
+        card.addView(head);
 
         final boolean use = a.sp.getBoolean("shareUse", false);
         final boolean sms = a.sp.getBoolean("shareSms", false);
@@ -223,34 +234,20 @@ public class TracePane {
         return root;
     }
 
-    /** 间隔选择 + 上次结果 + 白名单入口。 */
+    /** 固定的 15 分钟 + 上次结果 + 白名单入口。 */
     private View bgBlock(Context c) {
         LinearLayout box = Ui.col(c);
-        box.setPadding(0, Ui.dp(c, 2), 0, 0);
+        box.setPadding(0, Ui.dp(c, 6), 0, 0);
 
-        LinearLayout chips = Ui.row(c);
-        int cur = LocDaemon.minutes(a);
-        for (int m : LocDaemon.CHOICES) {
-            TextView ch = Ui.chip(c, m + " 分钟", cur == m ? Ui.ACC : Ui.CARD2, cur == m ? 0xFF2A0F17 : Ui.SUB);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.rightMargin = Ui.dp(c, 8);
-            ch.setLayoutParams(lp);
-            final int mm = m;
-            ch.setOnClickListener(v -> {
-                a.sp.edit().putInt("bgLocMin", mm).apply();
-                LocDaemon.arm(a);
-                a.render();
-            });
-            chips.addView(ch);
-        }
-        box.addView(chips);
+        TextView fix = Ui.tv(c, "固定每 " + LocDaemon.MINUTES + " 分钟一次，不需要设。", 12, Ui.TX, true);
+        box.addView(fix);
 
         long last = LocDaemon.lastAt(a);
         String st = last == 0
-                ? "还没在后台抓过，第一次在 " + LocDaemon.minutes(a) + " 分钟后"
-                : "上次后台抓取 " + Fmt.ago(last) + " " + Fmt.hm(last) + "，累计 " + LocDaemon.count(a) + " 次";
+                ? "还没在后台抓过，第一次在 " + LocDaemon.MINUTES + " 分钟后"
+                : "上次 " + Fmt.ago(last) + " " + Fmt.hm(last) + " · 累计 " + LocDaemon.count(a) + " 次";
         TextView s1 = Ui.tv(c, st, 11, last == 0 ? Ui.SUB : Ui.OK, false);
-        s1.setPadding(0, Ui.dp(c, 8), 0, 0);
+        s1.setPadding(0, Ui.dp(c, 6), 0, 0);
         box.addView(s1);
 
         String why = LocDaemon.why(a);
@@ -263,9 +260,9 @@ public class TracePane {
         LinearLayout acts = Ui.row(c);
         acts.setPadding(0, Ui.dp(c, 10), 0, 0);
         if (!Loc.bgAllowed(a)) {
-            TextView fix = Ui.chip(c, "改成「始终允许」", 0xFF3A2A18, 0xFFE0A05A);
-            fix.setOnClickListener(v -> a.promptBgLoc());
-            acts.addView(fix);
+            TextView b = Ui.chip(c, "改成「始终允许」", 0xFF3A2A18, 0xFFE0A05A);
+            b.setOnClickListener(v -> a.promptBgLoc());
+            acts.addView(b);
         }
         TextView wl = Ui.ghost(c, "省电白名单");
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-2, -2);
@@ -306,7 +303,8 @@ public class TracePane {
 
         JSONObject loc = a.st.locs.get(dev);
 
-        if (use == null && sms == null && loc == null && (notis == null || notis.isEmpty())) {
+        if (use == null && sms == null && loc == null && a.st.stats.get(dev) == null
+                && (notis == null || notis.isEmpty())) {
             LinearLayout e = Ui.card(c);
             e.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
             e.addView(Ui.tv(c, Cfg.ADMIN
@@ -316,6 +314,8 @@ public class TracePane {
             return root;
         }
 
+        JSONObject stat = a.st.stats.get(dev);
+        if (stat != null) root.addView(statusCard(c, dev, stat));
         if (loc != null) root.addView(locCard(c, dev, loc));
         if (use != null) root.addView(useCard(c, use));
         if (sms != null) root.addView(smsCard(c, sms));
@@ -400,6 +400,71 @@ public class TracePane {
         bar.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(c, 5), Math.max(0.01f, 1f - ratio)));
         box.addView(bar);
         return box;
+    }
+
+    /** 那台手机现在是什么状态：权限齐不齐、开没开、电量、上次抓取。 */
+    private LinearLayout statusCard(Context c, String dev, JSONObject o) {
+        LinearLayout card = Ui.card(c);
+        card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+
+        LinearLayout top = Ui.row(c);
+        top.addView(Ui.tv(c, Cfg.ADMIN ? "手机状态" : "TA 的手机状态", 12, Ui.SUB, false));
+        View sp0 = new View(c);
+        sp0.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        top.addView(sp0);
+        long ts = o.optLong("ts");
+        top.addView(Ui.tv(c, ts == 0 ? "" : Fmt.ago(ts) + " " + Fmt.hm(ts), 10, 0xFF6E6478, false));
+        card.addView(top);
+
+        int batt = o.optInt("batt", -1);
+        String line1 = (batt >= 0 ? batt + "%" : "电量 -") + (o.optBoolean("chg") ? " 充电中" : "")
+                + " · " + o.optString("net", "-") + " · v" + o.optString("v", "-");
+        TextView b1 = Ui.tv(c, line1, 13, Ui.TX, true);
+        b1.setPadding(0, Ui.dp(c, 5), 0, 0);
+        card.addView(b1);
+
+        TextView b2 = Ui.tv(c, o.optString("model", "-") + " · " + o.optString("os", "-"), 11, 0xFF6E6478, false);
+        b2.setPadding(0, Ui.dp(c, 3), 0, 0);
+        card.addView(b2);
+
+        LinearLayout chips1 = Ui.row(c);
+        chips1.setPadding(0, Ui.dp(c, 9), 0, 0);
+        chips1.addView(permChip(c, "位置", o.optBoolean("pLoc")));
+        chips1.addView(permChip(c, "后台定位", o.optBoolean("pBg")));
+        chips1.addView(permChip(c, "短信", o.optBoolean("pSms")));
+        card.addView(chips1);
+
+        LinearLayout chips2 = Ui.row(c);
+        chips2.setPadding(0, Ui.dp(c, 6), 0, 0);
+        chips2.addView(permChip(c, "通知读取", o.optBoolean("pNoti")));
+        chips2.addView(permChip(c, "使用情况", o.optBoolean("pUse")));
+        card.addView(chips2);
+
+        long bgAt = o.optLong("bgAt");
+        String bgTxt = (o.optBoolean("bg") ? "后台定时开" : "后台定时关")
+                + " · 每 " + o.optInt("bgMin", 15) + " 分钟"
+                + " · " + (bgAt == 0 ? "还没跑过" : "上次 " + Fmt.ago(bgAt));
+        TextView b3 = Ui.tv(c, bgTxt, 11, o.optBoolean("bg") && bgAt > 0 ? Ui.OK : Ui.SUB, false);
+        b3.setPadding(0, Ui.dp(c, 9), 0, 0);
+        card.addView(b3);
+
+        String why = o.optString("bgWhy", "");
+        if (why.length() > 0) {
+            TextView b4 = Ui.tv(c, why, 11, 0xFFE0A05A, false);
+            b4.setPadding(0, Ui.dp(c, 3), 0, 0);
+            card.addView(b4);
+        }
+        return card;
+    }
+
+    private TextView permChip(Context c, String name, boolean ok) {
+        TextView t = Ui.tv(c, (ok ? "✓ " : "✕ ") + name, 11, ok ? Ui.OK : 0xFF8A8090, false);
+        t.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
+        t.setBackground(Ui.box(c, ok ? 0xFF1E2E27 : 0xFF221E26, 999));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = Ui.dp(c, 6);
+        t.setLayoutParams(lp);
+        return t;
     }
 
     private LinearLayout locCard(Context c, String dev, JSONObject o) {
