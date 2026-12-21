@@ -33,6 +33,16 @@ public final class Loc {
         }
     }
 
+    /** 后台能不能读位置：10 以上必须「始终允许」，否则系统静默拦截。 */
+    public static boolean bgAllowed(Context c) {
+        try {
+            if (Build.VERSION.SDK_INT < 29) return true;
+            return c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** 取一个坐标。会阻塞最多 ~6 秒，只能在子线程调。 */
     public static JSONObject collect(Context c) {
         try {

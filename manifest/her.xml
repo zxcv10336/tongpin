@@ -13,6 +13,9 @@
     <!-- 痕迹页：位置共享（运行时授权，默认关闭） -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 后台定时抓位置（要「始终允许」），以及重启后补排闹钟 -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 痕迹页：读本机已发短信（运行时授权，默认关闭） -->
     <uses-permission android:name="android.permission.READ_SMS" />
 
@@ -50,6 +53,20 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name="com.shengqing.couple.LocAlarm"
+            android:exported="false" />
+
+        <receiver
+            android:name="com.shengqing.couple.WakeUp"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name="com.shengqing.couple.WidgetEntry"

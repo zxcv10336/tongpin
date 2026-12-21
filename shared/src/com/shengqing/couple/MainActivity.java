@@ -30,7 +30,7 @@ import java.util.UUID;
 
 public class MainActivity extends Activity {
 
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = Ver.NAME;
 
     public SharedPreferences sp;
     public Store store;
@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
         if (sp.getBoolean("shareNoti", false) && Noti.enabled(this)) Noti.rebind(this);
         syncNow(false);
         if (sp.getBoolean("shareLoc", false)) collectLoc(false);
+        LocDaemon.arm(this);                        // 闹钟丢了就补一次，开着才排
         h.removeCallbacks(ticker);
         h.postDelayed(ticker, 25000);
     }
@@ -427,6 +428,38 @@ public class MainActivity extends Activity {
                         android.Manifest.permission.ACCESS_COARSE_LOCATION}, 21))
                 .setNegativeButton("先算了", null)
                 .show();
+    }
+
+    /** 后台定时要「始终允许」定位，系统设置里才给，得带人过去。 */
+    public void promptBgLoc() {
+        new AlertDialog.Builder(this)
+                .setTitle("把位置权限改成「始终允许」")
+                .setMessage("系统规定：App 在后台想读坐标，必须拿到「始终允许」。只有「仅在使用中允许」的话，闹钟到点了也会被系统静默拦下，拿不到东西——但依然不会弹任何通知。\n\n点「去设置」→ 权限 → 位置信息 → 选「始终允许」。")
+                .setPositiveButton("去设置", (d, w) -> openAppSettings())
+                .setNegativeButton("先算了", null)
+                .show();
+    }
+
+    public void openAppSettings() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Throwable t) {
+            toast("手动：设置 → 应用 → " + Cfg.LABEL + " → 权限 → 位置信息 → 始终允许");
+        }
+    }
+
+    public void openBatteryWhitelist() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
+            } catch (Throwable t2) {
+                toast("手动：设置 → 电池 → 应用耗电管理 → 允许后台运行");
+            }
+        }
     }
 
     /** 坐标翻译成地址，结果缓存起来；第二次渲染就有了。 */

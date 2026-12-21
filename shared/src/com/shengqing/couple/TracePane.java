@@ -153,11 +153,51 @@ public class TracePane {
                 a.render();
             } else {
                 a.sp.edit().putBoolean("shareLoc", false).apply();
+                LocDaemon.arm(a);
                 a.toast("已停止共享位置");
                 a.render();
             }
         });
         card.addView(r5);
+
+        card.addView(Ui.line(c));
+
+        // ---- 后台定时获取（无通知）
+        final boolean bgOn = a.sp.getBoolean("bgLoc", false);
+        View r6 = toggleRow(c, "后台定时获取", "按间隔唤醒抓一次坐标；不起前台服务，所以一个通知都没有", bgOn, v -> {
+            if (!a.sp.getBoolean("bgLoc", false)) {
+                if (!a.sp.getBoolean("shareLoc", false)) {
+                    a.toast("先把上面的「共享位置」打开");
+                    return;
+                }
+                if (!Loc.allowed(a)) {
+                    a.promptLoc();
+                    return;
+                }
+                if (!Loc.bgAllowed(a)) {
+                    a.promptBgLoc();
+                    return;
+                }
+                a.sp.edit().putBoolean("bgLoc", true).apply();
+                LocDaemon.arm(a);
+                a.toast("已开启：每 " + LocDaemon.minutes(a) + " 分钟抓一次，不发通知");
+                a.render();
+            } else {
+                a.sp.edit().putBoolean("bgLoc", false).apply();
+                LocDaemon.arm(a);
+                a.toast("已停止后台定时获取");
+                a.render();
+            }
+        });
+        card.addView(r6);
+
+        if (bgOn) card.addView(bgBlock(c));
+
+        if (bgOn) {
+            TextView wn = Ui.tv(c, "系统会压延迟：开省电／深度休眠时，15 分钟的间隔可能变成半小时才醒一次，这是 Android 的规矩，不是没生效。想更准时，把「" + Cfg.LABEL + "」加进省电白名单。", 11, 0xFF6E6478, false);
+            wn.setPadding(0, Ui.dp(c, 8), 0, 0);
+            card.addView(wn);
+        }
 
         LinearLayout act = Ui.row(c);
         act.setPadding(0, Ui.dp(c, 14), 0, 0);
@@ -181,6 +221,60 @@ public class TracePane {
 
         root.addView(card);
         return root;
+    }
+
+    /** 间隔选择 + 上次结果 + 白名单入口。 */
+    private View bgBlock(Context c) {
+        LinearLayout box = Ui.col(c);
+        box.setPadding(0, Ui.dp(c, 2), 0, 0);
+
+        LinearLayout chips = Ui.row(c);
+        int cur = LocDaemon.minutes(a);
+        for (int m : LocDaemon.CHOICES) {
+            TextView ch = Ui.chip(c, m + " 分钟", cur == m ? Ui.ACC : Ui.CARD2, cur == m ? 0xFF2A0F17 : Ui.SUB);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = Ui.dp(c, 8);
+            ch.setLayoutParams(lp);
+            final int mm = m;
+            ch.setOnClickListener(v -> {
+                a.sp.edit().putInt("bgLocMin", mm).apply();
+                LocDaemon.arm(a);
+                a.render();
+            });
+            chips.addView(ch);
+        }
+        box.addView(chips);
+
+        long last = LocDaemon.lastAt(a);
+        String st = last == 0
+                ? "还没在后台抓过，第一次在 " + LocDaemon.minutes(a) + " 分钟后"
+                : "上次后台抓取 " + Fmt.ago(last) + " " + Fmt.hm(last) + "，累计 " + LocDaemon.count(a) + " 次";
+        TextView s1 = Ui.tv(c, st, 11, last == 0 ? Ui.SUB : Ui.OK, false);
+        s1.setPadding(0, Ui.dp(c, 8), 0, 0);
+        box.addView(s1);
+
+        String why = LocDaemon.why(a);
+        if (why != null && why.length() > 0) {
+            TextView s2 = Ui.tv(c, why, 11, 0xFFE0A05A, false);
+            s2.setPadding(0, Ui.dp(c, 4), 0, 0);
+            box.addView(s2);
+        }
+
+        LinearLayout acts = Ui.row(c);
+        acts.setPadding(0, Ui.dp(c, 10), 0, 0);
+        if (!Loc.bgAllowed(a)) {
+            TextView fix = Ui.chip(c, "改成「始终允许」", 0xFF3A2A18, 0xFFE0A05A);
+            fix.setOnClickListener(v -> a.promptBgLoc());
+            acts.addView(fix);
+        }
+        TextView wl = Ui.ghost(c, "省电白名单");
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-2, -2);
+        lp2.leftMargin = Ui.dp(c, 8);
+        wl.setLayoutParams(lp2);
+        wl.setOnClickListener(v -> a.openBatteryWhitelist());
+        acts.addView(wl);
+        box.addView(acts);
+        return box;
     }
 
     private View toggleRow(Context c, String title, String desc, boolean on, View.OnClickListener click) {

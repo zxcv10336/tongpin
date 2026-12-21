@@ -51,6 +51,16 @@ public final class Secrets {
 }
 EOF
 
+cat > $GEN/com/shengqing/couple/Ver.java <<EOF
+package com.shengqing.couple;
+
+/** 构建时写入，界面显示用。 */
+public final class Ver {
+    public static final String NAME = "$VER_NAME";
+    private Ver() {}
+}
+EOF
+
 echo "› [$TARGET] 编译资源"
 $BT/aapt2 compile --dir $ROOT/res -o $ROOT/build/$TARGET/res.zip
 
