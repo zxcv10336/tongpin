@@ -22,3 +22,6 @@ backend/node_modules/
 # 系统
 .DS_Store
 Thumbs.db
+
+# 个人部署说明，不进开源仓库
+使用说明.md

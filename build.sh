@@ -29,6 +29,8 @@ GEN=$ROOT/build/$TARGET/gen
 if [ -f "$ROOT/secrets.txt" ]; then
   [ -z "$KEY" ]   && KEY=$(grep -E '^KEY='   "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
   [ -z "$TOKEN" ] && TOKEN=$(grep -E '^TOKEN=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
+  [ -z "$KS_PASS" ]  && KS_PASS=$(grep -E '^KS_PASS='  "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
+  [ -z "$KEY_PASS" ] && KEY_PASS=$(grep -E '^KEY_PASS=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
 fi
 KEY=${KEY:-demo-key-please-change-2026}
 TOKEN=${TOKEN:-demo-cfg-token}
@@ -83,7 +85,7 @@ KS=${KEYSTORE:-$ROOT/signing/tongpin.jks}
 if [ -f "$KS" ]; then
   echo "› [$TARGET] 签名"
   $BT/apksigner sign --ks "$KS" \
-    --ks-pass "pass:${KS_PASS:-tongpin2026}" --key-pass "pass:${KEY_PASS:-tongpin2026}" \
+    --ks-pass "pass:${KS_PASS:-changeit}" --key-pass "pass:${KEY_PASS:-changeit}" \
     --v1-signing-enabled true --v2-signing-enabled true \
     --out "$OUT" $ROOT/build/$TARGET/aligned.apk
   ls -lh "$OUT"
@@ -92,4 +94,5 @@ else
   cp $ROOT/build/$TARGET/aligned.apk "$OUT.unsigned"
   echo "› [$TARGET] 没找到 keystore，已输出未签名包：$OUT.unsigned"
   echo "  自己做签名：keytool -genkeypair -keystore signing/tongpin.jks -alias tongpin -keyalg RSA -keysize 2048 -validity 10000"
+  echo "  签名口令用环境变量 KS_PASS / KEY_PASS 传，或写进 secrets.txt"
 fi
