@@ -51,6 +51,9 @@ public class Harness {
         sms.put("msgs", msgs).put("n", msgs.length());
         mine.add(ev("sms", sms));
 
+        mine.add(ev("loc", new JSONObject().put("dev", "m").put("lat", 36.088).put("lng", 111.519)
+                .put("acc", 35).put("ts", now - 180000L)));
+
         mine.add(ev("noti", new JSONObject().put("dev", "m").put("a", "微信").put("h", "张三")
                 .put("b", "在吗").put("ts", now - 300000L)));
         mine.add(ev("noti", new JSONObject().put("dev", "m").put("a", "QQ").put("h", "产品交流群")
@@ -115,6 +118,13 @@ public class Harness {
             check("号码是打码的", "138****1234".equals(first.optString("a")), first.optString("a"));
             check("正文同步了", "晚上一起吃饭？".equals(first.optString("b")), first.optString("b"));
         }
+
+        JSONObject lc = s.locs.get("m");
+        check("位置到了", lc != null && Math.abs(lc.optDouble("lat") - 36.088) < 1e-6,
+                lc == null ? "null" : lc.optDouble("lat") + ", " + lc.optDouble("lng") + " ±" + lc.optInt("acc") + "m");
+        check("坐标精度保留 6 位", String.valueOf(lc == null ? "" : lc.optDouble("lat")).length() <= 9, "lat=" + (lc == null ? "-" : lc.optDouble("lat")));
+        check("两点距离算得对（约 350 米）", Math.abs(dist(36.088, 111.519, 36.090, 111.522) - 355) < 60,
+                distText(dist(36.088, 111.519, 36.090, 111.522)));
 
         ArrayList<JSONObject> ns = s.notis.get("m");
         check("通知到了 3 条", ns != null && ns.size() == 3, ns == null ? "null" : "共 " + ns.size() + " 条");
@@ -198,6 +208,18 @@ public class Harness {
         c.disconnect();
         if (code < 200 || code >= 300) throw new RuntimeException("HTTP " + code + " " + bo.toString("UTF-8"));
         return bo.toString("UTF-8");
+    }
+
+    static long dist(double lat1, double lng1, double lat2, double lng2) {
+        double r = 6371000.0;
+        double dLat = Math.toRadians(lat2 - lat1), dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return Math.round(r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    static String distText(long m) {
+        return m < 1000 ? m + " 米" : String.format(java.util.Locale.CHINA, "%.1f 公里", m / 1000.0);
     }
 
     static String dur(long ms) {

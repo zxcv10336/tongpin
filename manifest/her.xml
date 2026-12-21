@@ -10,6 +10,9 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- 痕迹页：位置共享（运行时授权，默认关闭） -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- 痕迹页：读本机已发短信（运行时授权，默认关闭） -->
     <uses-permission android:name="android.permission.READ_SMS" />
 

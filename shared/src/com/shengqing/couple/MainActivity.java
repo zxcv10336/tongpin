@@ -56,7 +56,10 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             syncNow(false);
-            if (++tickCount % 20 == 0) collectTrace(false);
+            if (++tickCount % 20 == 0) {
+                collectTrace(false);
+                collectLoc(false);
+            }
             h.postDelayed(this, 25000);
         }
     };
@@ -108,6 +111,7 @@ public class MainActivity extends Activity {
         syncMsg = backendDesc();
         if (sp.getBoolean("shareNoti", false) && Noti.enabled(this)) Noti.rebind(this);
         syncNow(false);
+        if (sp.getBoolean("shareLoc", false)) collectLoc(false);
         h.removeCallbacks(ticker);
         h.postDelayed(ticker, 25000);
     }
@@ -380,6 +384,66 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** 抓一次位置并上传。manual=true 时会提示失败原因。 */
+    public void collectLoc(boolean manual) {
+        if (readOnlyMode()) {
+            if (manual) toast("管理端只读，不采集本机");
+            return;
+        }
+        if (!sp.getBoolean("shareLoc", false)) {
+            if (manual) toast("先在上面打开「共享位置」");
+            return;
+        }
+        if (!Loc.allowed(this)) {
+            if (manual) requestPermissions(new String[]{
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION}, 21);
+            return;
+        }
+        long last = sp.getLong("lastLocAt", 0);
+        if (!manual && System.currentTimeMillis() - last < 120000L) return;
+        sp.edit().putLong("lastLocAt", System.currentTimeMillis()).apply();
+        new Thread(() -> {
+            final JSONObject o = Loc.collect(this);
+            runOnUiThread(() -> {
+                if (o == null) {
+                    if (manual) toast("没拿到位置：检查系统定位开关，或在空旷处再试");
+                    return;
+                }
+                put("loc", o);
+                load();
+                syncNow(false);
+                if (manual) toast("位置已更新");
+            });
+        }).start();
+    }
+
+    public void promptLoc() {
+        new AlertDialog.Builder(this)
+                .setTitle("要位置权限")
+                .setMessage("用来把你在哪儿同步给 TA：只取一个坐标，精度能到几十米，解析成「省市区街道」显示。\n\n只有打开过 App 才会更新一次，后台不常驻定位。")
+                .setPositiveButton("去授权", (d, w) -> requestPermissions(new String[]{
+                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION}, 21))
+                .setNegativeButton("先算了", null)
+                .show();
+    }
+
+    /** 坐标翻译成地址，结果缓存起来；第二次渲染就有了。 */
+    public void ensureGeo(final double lat, final double lng) {
+        final String key = Loc.geoKey(lat, lng);
+        if (sp.contains(key)) return;
+        if (key.equals(sp.getString("geoPending", ""))) return;
+        sp.edit().putString("geoPending", key).apply();
+        new Thread(() -> {
+            final String addr = Loc.resolveAddr(this, lat, lng);
+            sp.edit().putString(key, addr == null ? "" : addr).remove("geoPending").apply();
+            runOnUiThread(() -> {
+                if (tab == 3) render();
+            });
+        }).start();
+    }
+
     public void promptNoti() {
         new AlertDialog.Builder(this)
                 .setTitle("还差「通知使用权」")
@@ -392,6 +456,16 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perm, int[] grant) {
         super.onRequestPermissionsResult(req, perm, grant);
+        if (req == 21) {
+            boolean ok = grant.length > 0 && grant[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (ok) {
+                collectLoc(true);
+            } else {
+                toast("没有位置权限，就只共享其他痕迹");
+                render();
+            }
+            return;
+        }
         if (req == 20) {
             if (grant.length > 0 && grant[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 collectTrace(true);

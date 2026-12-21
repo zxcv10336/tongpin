@@ -1,6 +1,8 @@
 package com.shengqing.couple;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.View;
@@ -137,6 +139,26 @@ public class TracePane {
         warn.setPadding(0, Ui.dp(c, 6), 0, 0);
         card.addView(warn);
 
+        card.addView(Ui.line(c));
+
+        final boolean loc = a.sp.getBoolean("shareLoc", false);
+        View r5 = toggleRow(c, "共享位置", "把你在哪儿同步给 TA（只取一个坐标，后台不常驻定位）", loc, v -> {
+            if (!a.sp.getBoolean("shareLoc", false)) {
+                a.sp.edit().putBoolean("shareLoc", true).apply();
+                if (Loc.allowed(a)) {
+                    a.collectLoc(true);
+                } else {
+                    a.promptLoc();
+                }
+                a.render();
+            } else {
+                a.sp.edit().putBoolean("shareLoc", false).apply();
+                a.toast("已停止共享位置");
+                a.render();
+            }
+        });
+        card.addView(r5);
+
         LinearLayout act = Ui.row(c);
         act.setPadding(0, Ui.dp(c, 14), 0, 0);
         TextView go = Ui.chip(c, "立即采集", Ui.ACC, 0xFF2A0F17);
@@ -148,7 +170,10 @@ public class TracePane {
         String st = at == 0 ? "还没采集过" : "上次 " + Fmt.ago(at);
         act.addView(Ui.tv(c, st, 11, Ui.SUB, false));
         card.addView(act);
-        go.setOnClickListener(v -> a.collectTrace(true));
+        go.setOnClickListener(v -> {
+            a.collectTrace(true);
+            a.collectLoc(true);
+        });
 
         TextView note = Ui.tv(c, "权限说明：使用记录要「使用情况访问权限」（系统设置里单独开）；短信要短信读取权限。两项都只在本机读，只加密发给 TA，不给任何第三方。", 11, 0xFF6E6478, false);
         note.setPadding(0, Ui.dp(c, 12), 0, 0);
@@ -185,7 +210,9 @@ public class TracePane {
         JSONObject sms = a.st.smses.get(dev);
         java.util.ArrayList<JSONObject> notis = a.st.notis.get(dev);
 
-        if (use == null && sms == null && (notis == null || notis.isEmpty())) {
+        JSONObject loc = a.st.locs.get(dev);
+
+        if (use == null && sms == null && loc == null && (notis == null || notis.isEmpty())) {
             LinearLayout e = Ui.card(c);
             e.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
             e.addView(Ui.tv(c, Cfg.ADMIN
@@ -195,6 +222,7 @@ public class TracePane {
             return root;
         }
 
+        if (loc != null) root.addView(locCard(c, dev, loc));
         if (use != null) root.addView(useCard(c, use));
         if (sms != null) root.addView(smsCard(c, sms));
         if (notis != null && !notis.isEmpty()) root.addView(notiCard(c, notis));
@@ -278,6 +306,64 @@ public class TracePane {
         bar.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(c, 5), Math.max(0.01f, 1f - ratio)));
         box.addView(bar);
         return box;
+    }
+
+    private LinearLayout locCard(Context c, String dev, JSONObject o) {
+        LinearLayout card = Ui.card(c);
+        card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+
+        final double lat = o.optDouble("lat", 0);
+        final double lng = o.optDouble("lng", 0);
+        long ts = o.optLong("ts");
+        int acc = o.optInt("acc", 0);
+
+        LinearLayout top = Ui.row(c);
+        top.addView(Ui.tv(c, "现在在", 12, Ui.SUB, false));
+        View sp0 = new View(c);
+        sp0.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        top.addView(sp0);
+        top.addView(Ui.tv(c, Fmt.ago(ts) + " " + Fmt.hm(ts), 10, 0xFF6E6478, false));
+        card.addView(top);
+
+        String key = Loc.geoKey(lat, lng);
+        String addr = a.sp.getString(key, null);
+        if (addr == null) {
+            a.ensureGeo(lat, lng);
+            addr = "正在解析地址…";
+        } else if (addr.length() == 0) {
+            addr = "坐标 " + lat + ", " + lng;
+        }
+        TextView a1 = Ui.tv(c, addr, 17, Ui.TX, true);
+        a1.setPadding(0, Ui.dp(c, 4), 0, 0);
+        card.addView(a1);
+
+        TextView a2 = Ui.tv(c, "精度 ±" + acc + " 米 · " + lat + ", " + lng, 11, 0xFF6E6478, false);
+        a2.setPadding(0, Ui.dp(c, 3), 0, 0);
+        card.addView(a2);
+
+        JSONObject mine = a.st.locs.get(a.myDev());
+        if (mine != null && !Cfg.ADMIN && !dev.equals(a.myDev())) {
+            long d = Loc.distance(mine.optDouble("lat"), mine.optDouble("lng"), lat, lng);
+            TextView a3 = Ui.tv(c, "离你 " + Loc.distText(d), 12, Ui.ACC2, true);
+            a3.setPadding(0, Ui.dp(c, 8), 0, 0);
+            card.addView(a3);
+        }
+
+        LinearLayout act = Ui.row(c);
+        act.setPadding(0, Ui.dp(c, 12), 0, 0);
+        TextView map = Ui.ghost(c, "在地图里看");
+        act.addView(map);
+        card.addView(act);
+        map.setOnClickListener(v -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("geo:" + lat + "," + lng + "?q=" + lat + "," + lng + "(" + Uri.encode(a.st.nameOf(dev)) + ")"));
+                a.startActivity(i);
+            } catch (Throwable t) {
+                a.toast("没装地图应用");
+            }
+        });
+        return card;
     }
 
     private LinearLayout notiCard(Context c, java.util.ArrayList<JSONObject> list) {
