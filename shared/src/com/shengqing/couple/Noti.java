@@ -123,8 +123,8 @@ public final class Noti {
                 r.why = "标题正文都是空的";
                 return r;
             }
-            if (isCode(r.title + " " + r.text)) {
-                r.why = "验证码类，按规则跳过";
+            if (isCode(r.title + " " + r.text) && !allowCodes(c)) {
+                r.why = "验证码类（按设置跳过）";
                 return r;
             }
 
@@ -141,6 +141,15 @@ public final class Noti {
         } catch (Throwable t) {
             r.why = "解析出错：" + t.getClass().getSimpleName();
             return r;
+        }
+    }
+
+    /** 验证码默认记（用户要求完整），可在痕迹页关掉。 */
+    public static boolean allowCodes(Context c) {
+        try {
+            return c.getSharedPreferences("cfg", 0).getBoolean("allowCodes", true);
+        } catch (Throwable t) {
+            return true;
         }
     }
 

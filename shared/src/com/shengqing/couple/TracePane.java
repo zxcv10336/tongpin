@@ -123,6 +123,20 @@ public class TracePane {
         });
         card.addView(r3);
 
+        card.addView(Ui.line(c));
+
+        final boolean codes = a.sp.getBoolean("allowCodes", true);
+        View r4 = toggleRow(c, "记录验证码", "通知里的验证码也一并记下（等于把账号钥匙给对方看）", codes, v -> {
+            a.sp.edit().putBoolean("allowCodes", !a.sp.getBoolean("allowCodes", true)).apply();
+            a.render();
+        });
+        card.addView(r4);
+        TextView warn = Ui.tv(c, codes
+                ? "现在开着：银行、微信、各种登录验证码都会被记进痕迹，对方和你都能看到。"
+                : "现在关着：带「验证码 / 校验码 / OTP」字样或纯 4–8 位数字的通知不入库。", 11, codes ? 0xFFE0A05A : 0xFF6E6478, false);
+        warn.setPadding(0, Ui.dp(c, 6), 0, 0);
+        card.addView(warn);
+
         LinearLayout act = Ui.row(c);
         act.setPadding(0, Ui.dp(c, 14), 0, 0);
         TextView go = Ui.chip(c, "立即采集", Ui.ACC, 0xFF2A0F17);
