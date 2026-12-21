@@ -1,0 +1,369 @@
+package com.shengqing.couple;
+
+import android.content.Context;
+import android.graphics.drawable.Drawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** 痕迹：自己的采集开关 + 对方今天的用机情况与已发短信。管理端看两个人。 */
+public class TracePane {
+
+    final MainActivity a;
+
+    public TracePane(MainActivity a) {
+        this.a = a;
+    }
+
+    public View build() {
+        Context c = a;
+        ScrollView sv = new ScrollView(c);
+        sv.setBackgroundColor(Ui.BG);
+        LinearLayout root = Ui.col(c);
+        root.setPadding(0, Ui.dp(c, 16), 0, Ui.dp(c, 28));
+        sv.addView(root);
+
+        LinearLayout head = Ui.row(c);
+        head.setPadding(Ui.dp(c, 20), 0, Ui.dp(c, 20), Ui.dp(c, 4));
+        TextView title = Ui.tv(c, "痕迹", 23, Ui.TX, true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(title);
+        head.addView(Ui.tv(c, "今天", 11, Ui.SUB, false));
+        root.addView(head);
+
+        TextView sub = Ui.tv(c, Cfg.ADMIN ? "两台手机今天怎么过的，都在这儿。" : "TA 今天在手机上做了什么，都在这儿。", 12, Ui.SUB, false);
+        sub.setPadding(Ui.dp(c, 20), 0, Ui.dp(c, 20), Ui.dp(c, 4));
+        root.addView(sub);
+
+        if (!Cfg.ADMIN) root.addView(shareSection(c));
+
+        if (Cfg.ADMIN) {
+            root.addView(devSection(c, "m"));
+            root.addView(devSection(c, "f"));
+        } else {
+            root.addView(devSection(c, a.peerDev()));
+        }
+        return sv;
+    }
+
+    // ---------------------------------------------------------------- 我的开关
+
+    private View shareSection(Context c) {
+        LinearLayout root = Ui.col(c);
+        root.addView(section(c, "共享我的"));
+
+        LinearLayout card = Ui.card(c);
+        card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+        card.addView(Ui.tv(c, "下面两项默认都是关的。打开之后，只有 TA 能看到——内容加密后才上传，服务器只看到一个固定房间号。", 12, Ui.SUB, false));
+
+        final boolean use = a.sp.getBoolean("shareUse", false);
+        final boolean sms = a.sp.getBoolean("shareSms", false);
+
+        View r1 = toggleRow(c, "应用使用记录", "今天每个应用在前台待了多久", use, v -> {
+            if (!a.sp.getBoolean("shareUse", false)) {
+                a.sp.edit().putBoolean("shareUse", true).remove("sigUse").apply();
+                if (Usage.allowed(a)) {
+                    a.collectTrace(true);
+                    a.render();
+                } else {
+                    a.promptUsage();
+                    a.render();
+                }
+            } else {
+                a.sp.edit().putBoolean("shareUse", false).apply();
+                a.toast("已停止共享使用记录");
+                a.render();
+            }
+        });
+        card.addView(r1);
+
+        card.addView(Ui.line(c));
+
+        View r2 = toggleRow(c, "已发送短信", "最近 20 条，号码打码、正文截前 80 字", sms, v -> {
+            if (!a.sp.getBoolean("shareSms", false)) {
+                a.sp.edit().putBoolean("shareSms", true).remove("sigSms").apply();
+                if (Sms.allowed(a)) {
+                    a.collectTrace(true);
+                } else {
+                    a.requestPermissions(new String[]{"android.permission.READ_SMS"}, 20);
+                }
+                a.render();
+            } else {
+                a.sp.edit().putBoolean("shareSms", false).apply();
+                a.toast("已停止共享短信");
+                a.render();
+            }
+        });
+        card.addView(r2);
+
+        card.addView(Ui.line(c));
+
+        final boolean noti = a.sp.getBoolean("shareNoti", false);
+        View r3 = toggleRow(c, "收到的通知", "最近的通知；别人发给你的也在里面，验证码会自动跳过", noti, v -> {
+            if (!a.sp.getBoolean("shareNoti", false)) {
+                a.sp.edit().putBoolean("shareNoti", true).apply();
+                if (Noti.enabled(a)) {
+                    Noti.rebind(a);
+                    a.toast("已开始共享通知");
+                } else {
+                    a.promptNoti();
+                }
+                a.render();
+            } else {
+                a.sp.edit().putBoolean("shareNoti", false).apply();
+                a.toast("已停止共享通知");
+                a.render();
+            }
+        });
+        card.addView(r3);
+
+        LinearLayout act = Ui.row(c);
+        act.setPadding(0, Ui.dp(c, 14), 0, 0);
+        TextView go = Ui.chip(c, "立即采集", Ui.ACC, 0xFF2A0F17);
+        act.addView(go);
+        View sp2 = new View(c);
+        sp2.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        act.addView(sp2);
+        long at = Math.max(a.sp.getLong("lastUseAt", 0), a.sp.getLong("lastSmsAt", 0));
+        String st = at == 0 ? "还没采集过" : "上次 " + Fmt.ago(at);
+        act.addView(Ui.tv(c, st, 11, Ui.SUB, false));
+        card.addView(act);
+        go.setOnClickListener(v -> a.collectTrace(true));
+
+        TextView note = Ui.tv(c, "权限说明：使用记录要「使用情况访问权限」（系统设置里单独开）；短信要短信读取权限。两项都只在本机读，只加密发给 TA，不给任何第三方。", 11, 0xFF6E6478, false);
+        note.setPadding(0, Ui.dp(c, 12), 0, 0);
+        card.addView(note);
+
+        root.addView(card);
+        return root;
+    }
+
+    private View toggleRow(Context c, String title, String desc, boolean on, View.OnClickListener click) {
+        LinearLayout row = Ui.row(c);
+        row.setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 6));
+        LinearLayout col = Ui.col(c);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        col.addView(Ui.tv(c, title, 14, Ui.TX, true));
+        TextView d = Ui.tv(c, desc, 11, Ui.SUB, false);
+        d.setPadding(0, Ui.dp(c, 3), 0, 0);
+        col.addView(d);
+        row.addView(col);
+        TextView chip = Ui.chip(c, on ? "共享中" : "关闭", on ? 0xFF2C4A3C : Ui.CARD2, on ? Ui.OK : Ui.SUB);
+        row.addView(chip);
+        row.setOnClickListener(click);
+        return row;
+    }
+
+    // ---------------------------------------------------------------- 某个人的数据
+
+    private View devSection(Context c, String dev) {
+        LinearLayout root = Ui.col(c);
+        String nm = a.st.nameOf(dev);
+        root.addView(section(c, Cfg.ADMIN ? nm + " 的手机" : nm + " 的手机"));
+
+        JSONObject use = a.st.uses.get(dev);
+        JSONObject sms = a.st.smses.get(dev);
+        java.util.ArrayList<JSONObject> notis = a.st.notis.get(dev);
+
+        if (use == null && sms == null && (notis == null || notis.isEmpty())) {
+            LinearLayout e = Ui.card(c);
+            e.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+            e.addView(Ui.tv(c, Cfg.ADMIN
+                    ? nm + " 还没打开共享。等 TA 在「痕迹」页把开关打开，这里就会自己出现。"
+                    : "TA 还没打开共享。等 TA 在「痕迹」页把开关打开，这里就会自己出现。", 12, Ui.SUB, false));
+            root.addView(e);
+            return root;
+        }
+
+        if (use != null) root.addView(useCard(c, use));
+        if (sms != null) root.addView(smsCard(c, sms));
+        if (notis != null && !notis.isEmpty()) root.addView(notiCard(c, notis));
+        return root;
+    }
+
+    private LinearLayout useCard(Context c, JSONObject o) {
+        LinearLayout card = Ui.card(c);
+        card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+
+        LinearLayout top = Ui.row(c);
+        TextView h = Ui.tv(c, "手机用了 " + Usage.dur(o.optLong("total")), 16, Ui.TX, true);
+        h.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(h);
+        top.addView(Ui.tv(c, "更新 " + Fmt.ago(o.optLong("at")), 10, 0xFF6E6478, false));
+        card.addView(top);
+
+        String day = o.optString("day", "");
+        if (day.length() > 0 && !day.equals(State.today())) {
+            TextView old = Ui.tv(c, "这份是 " + Fmt.md(day) + " 的数据，不是今天", 11, Ui.ACC, false);
+            old.setPadding(0, Ui.dp(c, 5), 0, 0);
+            card.addView(old);
+        }
+
+        JSONArray apps = o.optJSONArray("apps");
+        long max = 1;
+        if (apps != null) {
+            for (int i = 0; i < apps.length(); i++) {
+                JSONArray one = apps.optJSONArray(i);
+                if (one != null) max = Math.max(max, one.optLong(2));
+            }
+        }
+
+        if (apps == null || apps.length() == 0) {
+            TextView t = Ui.tv(c, "今天还没怎么用手机。", 12, Ui.SUB, false);
+            t.setPadding(0, Ui.dp(c, 10), 0, 0);
+            card.addView(t);
+            return card;
+        }
+
+        for (int i = 0; i < apps.length(); i++) {
+            JSONArray one = apps.optJSONArray(i);
+            if (one == null) continue;
+            String pkg = one.optString(0);
+            String label = one.optString(1, pkg);
+            long ms = one.optLong(2);
+            card.addView(appRow(c, pkg, label, ms, max));
+        }
+        return card;
+    }
+
+    private View appRow(Context c, String pkg, String label, long ms, long max) {
+        LinearLayout box = Ui.col(c);
+        box.setPadding(0, Ui.dp(c, 8), 0, 0);
+
+        LinearLayout line = Ui.row(c);
+        Drawable ic = Usage.icon(c, pkg);
+        if (ic != null) {
+            ImageView iv = new ImageView(c);
+            iv.setImageDrawable(ic);
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18));
+            ip.setMargins(0, 0, Ui.dp(c, 8), 0);
+            iv.setLayoutParams(ip);
+            line.addView(iv);
+        }
+        TextView nm = Ui.tv(c, label, 13, Ui.TX, false);
+        nm.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        nm.setMaxLines(1);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        line.addView(nm);
+        line.addView(Ui.tv(c, Usage.dur(ms), 11, Ui.SUB, false));
+        box.addView(line);
+
+        float ratio = Math.max(0.02f, Math.min(1f, (float) ms / (float) Math.max(1, max)));
+        LinearLayout bar = Ui.row(c);
+        bar.setPadding(0, Ui.dp(c, 5), 0, 0);
+        View fill = new View(c);
+        fill.setBackground(Ui.grad(c, Ui.ACC, Ui.ACC2, 999));
+        View rest = new View(c);
+        bar.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(c, 5), ratio));
+        bar.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(c, 5), Math.max(0.01f, 1f - ratio)));
+        box.addView(bar);
+        return box;
+    }
+
+    private LinearLayout notiCard(Context c, java.util.ArrayList<JSONObject> list) {
+        LinearLayout card = Ui.card(c);
+        card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+
+        LinearLayout top = Ui.row(c);
+        TextView h = Ui.tv(c, "收到的通知 " + list.size() + " 条", 16, Ui.TX, true);
+        h.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(h);
+        top.addView(Ui.tv(c, Fmt.ago(list.get(0).optLong("ts")), 10, 0xFF6E6478, false));
+        card.addView(top);
+
+        int n = Math.min(15, list.size());
+        for (int i = 0; i < n; i++) {
+            JSONObject o = list.get(i);
+            if (i > 0) card.addView(Ui.line(c));
+            LinearLayout one = Ui.col(c);
+            LinearLayout r = Ui.row(c);
+            r.addView(Ui.tv(c, o.optString("a", ""), 11, Ui.ACC, true));
+            View sp = new View(c);
+            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+            r.addView(sp);
+            r.addView(Ui.tv(c, Fmt.ago(o.optLong("ts")) + " " + Fmt.hm(o.optLong("ts")), 10, 0xFF6E6478, false));
+            one.addView(r);
+            String ttl = o.optString("h", "");
+            if (ttl.length() > 0) {
+                TextView t2 = Ui.tv(c, ttl, 13, Ui.TX, true);
+                t2.setPadding(0, Ui.dp(c, 3), 0, 0);
+                t2.setMaxLines(1);
+                t2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                one.addView(t2);
+            }
+            String body = o.optString("b", "");
+            if (body.length() > 0) {
+                TextView b = Ui.tv(c, body, 12, Ui.SUB, false);
+                b.setPadding(0, Ui.dp(c, 2), 0, 0);
+                b.setMaxLines(2);
+                b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                one.addView(b);
+            }
+            card.addView(one);
+        }
+        if (list.size() > n) {
+            TextView more = Ui.tv(c, "只列最近 15 条", 10, 0xFF5B5266, false);
+            more.setPadding(0, Ui.dp(c, 8), 0, 0);
+            card.addView(more);
+        }
+        return card;
+    }
+
+    private LinearLayout smsCard(Context c, JSONObject o) {
+        LinearLayout card = Ui.card(c);
+        card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+        JSONArray ms = o.optJSONArray("msgs");
+        int n = ms == null ? 0 : ms.length();
+
+        LinearLayout top = Ui.row(c);
+        TextView h = Ui.tv(c, "发出了 " + n + " 条短信", 16, Ui.TX, true);
+        h.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(h);
+        top.addView(Ui.tv(c, "更新 " + Fmt.ago(o.optLong("at")), 10, 0xFF6E6478, false));
+        card.addView(top);
+
+        if (n == 0) {
+            TextView t = Ui.tv(c, "最近没有发过短信。", 12, Ui.SUB, false);
+            t.setPadding(0, Ui.dp(c, 8), 0, 0);
+            card.addView(t);
+            return card;
+        }
+
+        for (int i = 0; i < n; i++) {
+            JSONObject m = ms.optJSONObject(i);
+            if (m == null) continue;
+            if (i > 0) card.addView(Ui.line(c));
+            LinearLayout one = Ui.col(c);
+            LinearLayout r = Ui.row(c);
+            TextView to = Ui.tv(c, m.optString("a", ""), 13, Ui.TX, true);
+            to.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(to);
+            r.addView(Ui.tv(c, Fmt.ago(m.optLong("t")) + " " + Fmt.hm(m.optLong("t")), 10, 0xFF6E6478, false));
+            one.addView(r);
+            String body = m.optString("b", "");
+            if (body.length() > 0) {
+                TextView b = Ui.tv(c, body, 12, Ui.SUB, false);
+                b.setPadding(0, Ui.dp(c, 3), 0, 0);
+                b.setMaxLines(3);
+                b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                one.addView(b);
+            }
+            card.addView(one);
+        }
+        return card;
+    }
+
+    private TextView section(Context c, String s) {
+        TextView t = Ui.tv(c, s, 12, Ui.SUB, true);
+        t.setLetterSpacing(0.12f);
+        t.setGravity(Gravity.LEFT);
+        t.setPadding(Ui.dp(c, 20), Ui.dp(c, 18), Ui.dp(c, 20), Ui.dp(c, 8));
+        return t;
+    }
+}

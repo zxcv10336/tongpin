@@ -1,0 +1,607 @@
+package com.shengqing.couple;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.UUID;
+
+public class MainActivity extends Activity {
+
+    public static final String VERSION = "1.1.0";
+
+    public SharedPreferences sp;
+    public Store store;
+    public State st = new State();
+
+    protected FrameLayout host;
+    protected LinearLayout bar;
+    protected int tab = 0;
+
+    public String draftNote = "";
+    public byte[] pendingImg;
+    public LruCache<String, Bitmap> imgCache = new LruCache<String, Bitmap>(24 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return Math.max(1, value.getByteCount() / 1024);
+        }
+    };
+    public String syncMsg = "还没连服务器";
+
+    final Handler h = new Handler(Looper.getMainLooper());
+    int tickCount = 0;
+    final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            syncNow(false);
+            if (++tickCount % 20 == 0) collectTrace(false);
+            h.postDelayed(this, 25000);
+        }
+    };
+
+    // ---------------------------------------------------------------- 三端差异点
+
+    protected String[] glyphs() {
+        return new String[]{"◍", "✦", "☾", "◎", "⚙"};
+    }
+
+    protected String[] tabNames() {
+        return new String[]{"此刻", "时光", "清单", "痕迹", "设置"};
+    }
+
+    /** 设置页的序号（最后一页），用来避免同步时把正在输入的表单刷掉。 */
+    protected int settingsIndex() {
+        return tabNames().length - 1;
+    }
+
+    public boolean readOnlyMode() {
+        return false;
+    }
+
+    protected View buildPane(int t) {
+        if (t == 0) return new HomePane(this, false).build();
+        if (t == 1) return new FeedPane(this, false).build();
+        if (t == 2) return new PlanPane(this, false).build();
+        if (t == 3) return new TracePane(this).build();
+        return new SetPane(this).build();
+    }
+
+    // ---------------------------------------------------------------- 生命周期
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        sp = getSharedPreferences("cfg", MODE_PRIVATE);
+        store = new Store(this);
+        if (!sp.contains("dev")) sp.edit().putString("dev", UUID.randomUUID().toString()).apply();
+        adoptAdminConfig();
+        buildRoot();
+        load();
+        if (!sp.getBoolean("onboard", false)) h.postDelayed(this::onboard, 350);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        syncMsg = backendDesc();
+        if (sp.getBoolean("shareNoti", false) && Noti.enabled(this)) Noti.rebind(this);
+        syncNow(false);
+        h.removeCallbacks(ticker);
+        h.postDelayed(ticker, 25000);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        h.removeCallbacks(ticker);
+    }
+
+    /** 管理端填过一次服务器地址，两端自动继承。 */
+    protected void adoptAdminConfig() {
+        try {
+            ContentResolver cr = getContentResolver();
+            Uri uri = Uri.parse("content://com.shengqing.couple.cfg/cfg?t=" + Cfg.TOKEN);
+            Cursor c = cr.query(uri, new String[]{"url", "be"}, null, null, null);
+            if (c != null && c.moveToFirst()) {
+                String url = c.getString(0);
+                int be = c.getInt(1);
+                c.close();
+                if (url != null && url.length() > 4) {
+                    sp.edit().putString("url", url).putInt("be", be).apply();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (sp.getString("url", "").length() == 0 && Cfg.DEFAULT_URL.length() > 4) {
+            sp.edit().putString("url", Cfg.DEFAULT_URL).apply();
+        }
+    }
+
+    // ---------------------------------------------------------------- 骨架
+
+    private void buildRoot() {
+        LinearLayout root = Ui.col(this);
+        root.setBackgroundColor(Ui.BG);
+        host = new FrameLayout(this);
+        root.addView(host, new LinearLayout.LayoutParams(-1, 0, 1f));
+        bar = Ui.row(this);
+        bar.setBackgroundColor(0xFF110E15);
+        bar.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 58)));
+        setContentView(root);
+        buildBar();
+    }
+
+    protected void buildBar() {
+        bar.removeAllViews();
+        String[] g = glyphs();
+        String[] n = tabNames();
+        for (int i = 0; i < n.length; i++) {
+            LinearLayout it = Ui.col(this);
+            it.setGravity(Gravity.CENTER);
+            TextView gg = Ui.tv(this, g[i], 16, i == tab ? Ui.ACC : Ui.SUB, false);
+            gg.setGravity(Gravity.CENTER);
+            TextView nn = Ui.tv(this, n[i], 10, i == tab ? Ui.ACC : Ui.SUB, i == tab);
+            nn.setGravity(Gravity.CENTER);
+            it.addView(gg);
+            it.addView(nn);
+            it.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
+            final int idx = i;
+            it.setOnClickListener(v -> {
+                tab = idx;
+                buildBar();
+                render();
+            });
+            bar.addView(it);
+        }
+    }
+
+    public void render() {
+        try {
+            View v = buildPane(tab);
+            host.removeAllViews();
+            host.addView(v);
+        } catch (Throwable t) {
+            host.removeAllViews();
+            LinearLayout err = Ui.col(this);
+            err.setPadding(Ui.dp(this, 24), Ui.dp(this, 48), Ui.dp(this, 24), Ui.dp(this, 24));
+            err.addView(Ui.tv(this, "这一页没能画出来", 17, Ui.TX, true));
+            TextView t2 = Ui.tv(this, String.valueOf(t), 12, Ui.ACC, false);
+            t2.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+            err.addView(t2);
+            TextView back = Ui.btnPrimary(this, "回到第一页");
+            back.setOnClickListener(v -> {
+                tab = 0;
+                buildBar();
+                render();
+            });
+            err.addView(back);
+            host.addView(err);
+        }
+    }
+
+    public void load() {
+        st = State.derive(store.all());
+        render();
+    }
+
+    public void goTab(int t) {
+        tab = t;
+        buildBar();
+        render();
+    }
+
+    // ---------------------------------------------------------------- 身份
+
+    public String myDev() {
+        return Cfg.ROLE;
+    }
+
+    public String myName() {
+        String n = sp.getString("name", "");
+        if (n.length() > 0) return n;
+        return Cfg.LABEL;
+    }
+
+    public void write(String k, JSONObject o) {
+        if (readOnlyMode()) return;
+        try {
+            o.put("dev", myDev());
+        } catch (Exception ignored) {
+        }
+        store.add(k, o.toString());
+        load();
+        syncNow(false);
+    }
+
+    public void setName(String n) {
+        sp.edit().putString("name", n).apply();
+        try {
+            JSONObject o = new JSONObject();
+            o.put("name", n);
+            write("who", o);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void emitMood(int idx, String txt) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("m", idx);
+            o.put("t", txt);
+            write("mood", o);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void emitNote(String text, byte[] img) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("x", text);
+            if (img != null && img.length > 0) {
+                o.put("img", android.util.Base64.encodeToString(img, android.util.Base64.NO_WRAP));
+            }
+            write("note", o);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 对方是谁。他那边看的是她，她那边看的是他。 */
+    public String peerDev() {
+        return "m".equals(Cfg.ROLE) ? "f" : "m";
+    }
+
+    /** 只写本地事件、不立刻同步，攒一批一起发。 */
+    public void put(String k, JSONObject o) {
+        try {
+            o.put("dev", myDev());
+        } catch (Exception ignored) {
+        }
+        store.add(k, o.toString());
+    }
+
+    // ---------------------------------------------------------------- 痕迹采集
+
+    /** 采集本机的应用使用记录 / 已发短信。开关关着或没授权就什么都不做。 */
+    public void collectTrace(boolean manual) {
+        if (readOnlyMode()) {
+            if (manual) toast("管理端只读，不采集本机");
+            return;
+        }
+        boolean u = sp.getBoolean("shareUse", false);
+        boolean s = sp.getBoolean("shareSms", false);
+        if (!u && !s) {
+            if (manual) toast("先把下面的「共享」打开");
+            return;
+        }
+        boolean did = false;
+        try {
+            if (u) {
+                if (!Usage.allowed(this)) {
+                    if (manual) promptUsage();
+                } else {
+                    JSONObject o = Usage.collect(this);
+                    JSONArray apps = o.optJSONArray("apps");
+                    String sig = o.optString("day") + "#" + (o.optLong("total") / 60000) + "#" + (apps == null ? 0 : apps.length());
+                    if (!sig.equals(sp.getString("sigUse", ""))) {
+                        sp.edit().putString("sigUse", sig)
+                                .putInt("lastUseN", apps == null ? 0 : apps.length())
+                                .putLong("lastUseAt", System.currentTimeMillis()).apply();
+                        put("use", o);
+                        did = true;
+                    }
+                }
+            }
+            if (s) {
+                if (!Sms.allowed(this)) {
+                    if (manual) requestPermissions(new String[]{android.Manifest.permission.READ_SMS}, 20);
+                } else {
+                    JSONObject o = Sms.collect(this);
+                    JSONArray ms = o.optJSONArray("msgs");
+                    long lastT = ms != null && ms.length() > 0 ? ms.optJSONObject(0).optLong("t") : 0;
+                    String sig = (ms == null ? 0 : ms.length()) + "#" + lastT;
+                    if (!sig.equals(sp.getString("sigSms", ""))) {
+                        sp.edit().putString("sigSms", sig)
+                                .putInt("lastSmsN", ms == null ? 0 : ms.length())
+                                .putLong("lastSmsAt", System.currentTimeMillis()).apply();
+                        put("sms", o);
+                        did = true;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            if (manual) toast("采集失败：" + t);
+            return;
+        }
+        if (did) {
+            load();
+            syncNow(false);
+            if (manual) toast("已采集并上传");
+        } else if (manual) {
+            toast("刚采过，内容没变");
+            render();
+        }
+    }
+
+    public void promptUsage() {
+        new AlertDialog.Builder(this)
+                .setTitle("还差一个系统开关")
+                .setMessage("设置 → 使用情况访问 → 找到「" + Cfg.LABEL + "」→ 允许。\n开了之后才读得到各应用实际用了多久；不开就只有短信那一项能共享。")
+                .setPositiveButton("去开启", (d, w) -> Usage.open(this))
+                .setNegativeButton("先算了", null)
+                .show();
+    }
+
+    /** 测一下服务器通不通，结果直接吐在 toast 上。 */
+    public void pingTest() {
+        final String u = sp.getString("url", "").trim();
+        if (u.length() == 0) {
+            toast("还没填服务器地址");
+            return;
+        }
+        toast("正在测…");
+        new Thread(() -> {
+            long ms = -1;
+            try {
+                long t0 = System.currentTimeMillis();
+                String base = u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base + "/health").openConnection();
+                c.setConnectTimeout(5000);
+                c.setReadTimeout(5000);
+                int code = c.getResponseCode();
+                c.disconnect();
+                if (code >= 200 && code < 400) ms = System.currentTimeMillis() - t0;
+            } catch (Throwable ignored) {
+            }
+            final long r = ms;
+            runOnUiThread(() -> toast(r < 0 ? "连不上：" + u + "\n（Supabase 没有 /health，用「立即同步」看结果）" : "通了，延迟 " + r + " ms"));
+        }).start();
+    }
+
+    public void promptNoti() {
+        new AlertDialog.Builder(this)
+                .setTitle("还差「通知使用权」")
+                .setMessage("系统设置 → 通知使用权（有的系统叫「通知读取权限」）→ 找到「" + Cfg.LABEL + "」→ 允许。\n\n开启后，你收到的通知会出现在 TA 那边——注意：别人发给你的消息、群里的话也会一起带过去，验证码类的会自动跳过。介意就别开。")
+                .setPositiveButton("去开启", (d, w) -> Noti.open(this))
+                .setNegativeButton("先算了", null)
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perm, int[] grant) {
+        super.onRequestPermissionsResult(req, perm, grant);
+        if (req == 20) {
+            if (grant.length > 0 && grant[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                collectTrace(true);
+                render();
+            } else {
+                toast("没有短信权限，就只共享应用使用记录");
+                render();
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 同步
+
+    public String backendDesc() {
+        if (sp.getInt("be", Net.BE_WORKER) == Net.BE_OFF) return "仅本机";
+        String u = sp.getString("url", "");
+        if (u.length() == 0) return "还没连服务器";
+        return u.replace("https://", "").replace("http://", "");
+    }
+
+    public void syncNow(boolean loud) {
+        final boolean off = sp.getInt("be", Net.BE_WORKER) == Net.BE_OFF;
+        if (off) {
+            syncMsg = "仅本机";
+            if (loud) toast("现在是仅本机模式");
+            return;
+        }
+        if (sp.getString("url", "").length() == 0) {
+            syncMsg = "还没连服务器";
+            if (loud) toast("先去设置里填服务器地址");
+            return;
+        }
+        new Thread(() -> {
+            final Net.R r = Net.sync(getApplicationContext());
+            sp.edit().putString("lastMsg", r.msg).apply();
+            runOnUiThread(() -> {
+                syncMsg = r.ok ? ("已同步 · " + r.msg) : ("同步失败 · " + r.msg);
+                if (r.ok && (r.pulled > 0 || r.pushed > 0)) {
+                    st = State.derive(store.all());
+                    if (tab != settingsIndex()) render();
+                } else if (tab == 0) {
+                    render();
+                }
+                if (loud) toast(syncMsg);
+            });
+        }).start();
+    }
+
+    // ---------------------------------------------------------------- 工具
+
+    public void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    public void pickImage() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(i, "选一张照片"), 10);
+        } catch (Exception e) {
+            toast("打不开相册");
+        }
+    }
+
+    public void exportFile() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/json");
+        i.putExtra(Intent.EXTRA_TITLE, "tongpin-" + State.today() + ".json");
+        try {
+            startActivityForResult(i, 11);
+        } catch (Exception e) {
+            toast("导出失败");
+        }
+    }
+
+    public void importFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, 12);
+        } catch (Exception e) {
+            toast("导入失败");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            if (req == 10) {
+                InputStream is = getContentResolver().openInputStream(uri);
+                byte[] b = shrink(is, 760);
+                if (b != null) {
+                    pendingImg = b;
+                    if (tab != 1) goTab(1);
+                    else render();
+                    toast("照片已选好，写句话一起发");
+                }
+            } else if (req == 11) {
+                JSONObject root = new JSONObject();
+                root.put("app", "tongpin");
+                root.put("v", 1);
+                JSONArray arr = new JSONArray();
+                for (Store.Ev e : store.all()) {
+                    JSONObject o = new JSONObject();
+                    o.put("id", e.id);
+                    o.put("t", e.t);
+                    o.put("k", e.k);
+                    o.put("d", e.d == null ? "" : e.d);
+                    arr.put(o);
+                }
+                root.put("events", arr);
+                OutputStream os = getContentResolver().openOutputStream(uri);
+                os.write(root.toString().getBytes("UTF-8"));
+                os.flush();
+                os.close();
+                toast("已导出 " + arr.length() + " 条");
+            } else if (req == 12) {
+                InputStream is = getContentResolver().openInputStream(uri);
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                is.close();
+                JSONObject root = new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+                JSONArray arr = root.optJSONArray("events");
+                int cnt = 0;
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        store.importEv(o.getString("id"), o.optLong("t"), o.optString("k"), o.optString("d"));
+                        cnt++;
+                    }
+                }
+                toast("已导入 " + cnt + " 条");
+                load();
+            }
+        } catch (Exception e) {
+            toast("操作失败：" + e.getMessage());
+        }
+    }
+
+    public static byte[] shrink(InputStream is, int max) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+        is.close();
+        byte[] all = bo.toByteArray();
+        BitmapFactory.Options probe = new BitmapFactory.Options();
+        probe.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(all, 0, all.length, probe);
+        int scale = 1;
+        while (probe.outWidth / (scale * 2) >= max && probe.outHeight / (scale * 2) >= max) scale *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = scale;
+        Bitmap bm = BitmapFactory.decodeByteArray(all, 0, all.length, o2);
+        if (bm == null) return null;
+        int w = bm.getWidth(), hh = bm.getHeight();
+        float sc = Math.min(1f, (float) max / Math.max(w, hh));
+        if (sc < 1f) bm = Bitmap.createScaledBitmap(bm, Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(hh * sc)), true);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int q = 74;
+        bm.compress(Bitmap.CompressFormat.JPEG, q, out);
+        while (out.size() > 340 * 1024 && q > 34) {
+            q -= 10;
+            out.reset();
+            bm.compress(Bitmap.CompressFormat.JPEG, q, out);
+        }
+        return out.toByteArray();
+    }
+
+    // ---------------------------------------------------------------- 引导
+
+    protected void onboard() {
+        LinearLayout box = Ui.col(this);
+        int p = Ui.dp(this, 22);
+        box.setPadding(p, p, p, p);
+        box.setBackground(Ui.box(this, Ui.CARD, 22));
+
+        box.addView(Ui.label(this, "欢迎"));
+        TextView t1 = Ui.tv(this, "这里只属于你们两个人", 19, Ui.TX, true);
+        t1.setLayoutParams(Ui.lp(this, -1, -2, 0, 6, 0, 10));
+        box.addView(t1);
+
+        String[] tips = {
+                "① 桌面上没有图标：下拉通知栏 → 点编辑 → 把「" + Cfg.LABEL + "」拖上去；或长按桌面添加 1×1 小组件",
+                "② 已经和 TA 连着，不需要配对码，什么都不用输",
+                "③ 两个人写的东西都在「时光」里，长按可以删，两边一起消失",
+                "④ 第一次用前，让管理端填一次服务器地址，这边会自动继承",
+                "⑤ 「痕迹」里打开共享，TA 就能看到你今天用了多久手机、发了哪些短信；两个按钮默认都是关的"
+        };
+        for (String s : tips) {
+            TextView t = Ui.tv(this, s, 13, Ui.SUB, false);
+            t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+            box.addView(t);
+        }
+        TextView go = Ui.btnPrimary(this, "知道了");
+        go.setLayoutParams(Ui.lp(this, -1, -2, 0, 16, 0, 0));
+        box.addView(go);
+
+        AlertDialog d = new AlertDialog.Builder(this).setView(box).create();
+        d.setCanceledOnTouchOutside(false);
+        d.setOnDismissListener(x -> sp.edit().putBoolean("onboard", true).apply());
+        go.setOnClickListener(v -> d.dismiss());
+        d.show();
+    }
+}

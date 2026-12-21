@@ -1,0 +1,24 @@
+# 构建产物
+build/
+dist/
+*.idsig
+*.unsigned
+
+# 密钥与签名（绝对不要提交）
+secrets.txt
+signing/
+*.jks
+*.keystore
+
+# 测试临时文件
+test/out/
+test/json.jar
+test/last-run.txt
+
+# 后端本地数据
+backend/data.json
+backend/node_modules/
+
+# 系统
+.DS_Store
+Thumbs.db

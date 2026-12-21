@@ -1,0 +1,8 @@
+name = "tongpin"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tongpin"
+database_id = "在这里填 wrangler d1 create 返回的 id"
