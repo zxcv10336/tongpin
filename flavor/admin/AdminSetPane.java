@@ -38,7 +38,7 @@ public class AdminSetPane {
         root.addView(section(c, "内置服务器（这台手机就是服务器）"));
         LinearLayout mine = Ui.card(c);
         mine.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
-        boolean serve = a.sp.getBoolean("serve", true);
+        boolean serve = a.sp.getBoolean("serve", false);
         mine.addView(Ui.tv(c, "不用买、不用注册。开着它，两台手机连同一个 Wi-Fi 就能直接互看；换了网络地址会自动变。", 12, Ui.SUB, false));
 
         LinearLayout srow = Ui.row(c);
@@ -50,7 +50,7 @@ public class AdminSetPane {
         srow.addView(st);
         TextView tg = Ui.chip(c, serve ? "关掉" : "开起来", serve ? Ui.CARD2 : Ui.ACC, serve ? Ui.SUB : 0xFF2A0F17);
         tg.setOnClickListener(v -> {
-            boolean now = a.sp.getBoolean("serve", true);
+            boolean now = a.sp.getBoolean("serve", false);
             a.sp.edit().putBoolean("serve", !now).apply();
             if (now) MiniServer.stop();
             else MiniServer.start(a);

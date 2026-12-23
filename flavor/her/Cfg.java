@@ -7,6 +7,7 @@ public final class Cfg {
     public static final boolean ADMIN = false;
     public static final String KEY = Secrets.KEY;
     public static final String TOKEN = Secrets.TOKEN;
-    public static final String DEFAULT_URL = "";
+    public static final String DEFAULT_URL = Secrets.SUPA_URL;
+    public static final String DEFAULT_KEY = Secrets.SUPA_KEY;
     private Cfg() {}
 }

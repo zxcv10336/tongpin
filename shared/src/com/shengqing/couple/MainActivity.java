@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
         if (sp.getBoolean("shareNoti", false) && Noti.enabled(this)) Noti.rebind(this);
         syncNow(false);
         if (sp.getBoolean("shareLoc", false)) collectLoc(false);
-        if (Cfg.ADMIN && sp.getBoolean("serve", true)) {
+        if (Cfg.ADMIN && sp.getBoolean("serve", false)) {
             MiniServer.start(this);
             String lan = Lan.ip();
             if (lan != null) {
@@ -140,19 +140,23 @@ public class MainActivity extends Activity {
         try {
             ContentResolver cr = getContentResolver();
             Uri uri = Uri.parse("content://com.shengqing.couple.cfg/cfg?t=" + Cfg.TOKEN);
-            Cursor c = cr.query(uri, new String[]{"url", "be"}, null, null, null);
+            Cursor c = cr.query(uri, new String[]{"url", "be", "key"}, null, null, null);
             if (c != null && c.moveToFirst()) {
                 String url = c.getString(0);
                 int be = c.getInt(1);
+                String key = c.getString(2);
                 c.close();
                 if (url != null && url.length() > 4) {
-                    sp.edit().putString("url", url).putInt("be", be).apply();
+                    sp.edit().putString("url", url).putInt("be", be)
+                            .putString("key", key == null ? "" : key).apply();
                 }
             }
         } catch (Throwable ignored) {
         }
         if (sp.getString("url", "").length() == 0 && Cfg.DEFAULT_URL.length() > 4) {
-            sp.edit().putString("url", Cfg.DEFAULT_URL).apply();
+            sp.edit().putString("url", Cfg.DEFAULT_URL)
+                    .putString("key", Cfg.DEFAULT_KEY)
+                    .putInt("be", Net.BE_SUPABASE).apply();
         }
     }
 

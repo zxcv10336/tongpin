@@ -67,9 +67,12 @@
 
 | 方式 | 要准备什么 | 适用 |
 | --- | --- | --- |
-| **内置服务器**（默认开） | 什么都不用：管理端那台手机自己就是服务器 | 两台手机连同一个 Wi-Fi |
+| **Supabase（当前默认，已内置）** | 什么都不用：地址和 anon key 已编进 APK | 异地、长期在线 |
+| 内置服务器 | 什么都不用：管理端那台手机自己就是服务器（默认关） | 两台手机连同一个 Wi-Fi |
 | Cloudflare Worker | 一个免费 CF 账号 + `wrangler deploy` | 异地、长期在线 |
 | Supabase | 一个免费 Supabase 项目 | 异地、要后台看表 |
+
+默认走 Supabase（`backend/supabase.sql` 建 `ev` 表 + RLS + `grant select,insert to anon`）。地址与 anon key 由 `build.sh` 从环境变量 `SUPA_URL` / `SUPA_KEY` 或本地 `secrets.txt` 注入到 `Secrets.java`，不进仓库；没有注入时自动退回演示密钥与内置服务器。
 
 内置服务器就是 `MiniServer.java`：管理端进程里开一个 `ServerSocket`（默认 8787，占用则往后顺延），实现 `/health`、`GET /events`、`POST /events`，协议与 `backend/server.js` 逐字节一致；事件落在独立的 `tongpin-srv.db`，只存 `{room,id,t,k,d}`，`d` 是端到端密文。管理端把 `http://<局域网IP>:<端口>` 通过 `CfgProvider` 交给两端，所以两台手机装上即连、地址换了会自己跟着变。代价是管理端进程不能被杀，且必须是同一个 Wi-Fi。
 

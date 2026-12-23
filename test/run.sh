@@ -22,6 +22,8 @@ for i in $(seq 1 40); do curl -s "http://127.0.0.1:$PORT/health" >/dev/null && b
 if [ -f "$ROOT/secrets.txt" ]; then
   [ -z "$KEY" ]   && KEY=$(grep -E '^KEY='   "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
   [ -z "$TOKEN" ] && TOKEN=$(grep -E '^TOKEN=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
+  [ -z "$SUPA_URL" ] && SUPA_URL=$(grep -E '^SUPA_URL=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
+  [ -z "$SUPA_KEY" ] && SUPA_KEY=$(grep -E '^SUPA_KEY=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
 fi
 KEY=${KEY:-demo-key-please-change-2026}
 TOKEN=${TOKEN:-demo-cfg-token}
@@ -31,6 +33,8 @@ package com.shengqing.couple;
 public final class Secrets {
     public static final String KEY = "$KEY";
     public static final String TOKEN = "$TOKEN";
+    public static final String SUPA_URL = "$SUPA_URL";
+    public static final String SUPA_KEY = "$SUPA_KEY";
     private Secrets() {}
 }
 EOF

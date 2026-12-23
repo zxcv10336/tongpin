@@ -19,20 +19,21 @@ public class CfgProvider extends ContentProvider {
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
-        MatrixCursor cur = new MatrixCursor(new String[]{"url", "be"});
+        MatrixCursor cur = new MatrixCursor(new String[]{"url", "be", "key"});
         if (!Cfg.TOKEN.equals(uri.getQueryParameter("t"))) return cur;
         if (getContext() == null) return cur;
         SharedPreferences sp = getContext().getSharedPreferences("cfg", 0);
         String url = sp.getString("url", "");
         int be = sp.getInt("be", Net.BE_WORKER);
-        if (sp.getBoolean("serve", true)) {
+        String key = sp.getString("key", "");
+        if (sp.getBoolean("serve", false)) {
             String lan = Lan.ip();
             if (lan != null) {
                 url = "http://" + lan + ":" + MiniServer.port();
                 be = Net.BE_WORKER;
             }
         }
-        cur.addRow(new Object[]{url, be});
+        cur.addRow(new Object[]{url, be, key});
         return cur;
     }
 

@@ -31,9 +31,13 @@ if [ -f "$ROOT/secrets.txt" ]; then
   [ -z "$TOKEN" ] && TOKEN=$(grep -E '^TOKEN=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
   [ -z "$KS_PASS" ]  && KS_PASS=$(grep -E '^KS_PASS='  "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
   [ -z "$KEY_PASS" ] && KEY_PASS=$(grep -E '^KEY_PASS=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
+  [ -z "$SUPA_URL" ] && SUPA_URL=$(grep -E '^SUPA_URL=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
+  [ -z "$SUPA_KEY" ] && SUPA_KEY=$(grep -E '^SUPA_KEY=' "$ROOT/secrets.txt" | head -1 | cut -d= -f2-)
 fi
 KEY=${KEY:-demo-key-please-change-2026}
 TOKEN=${TOKEN:-demo-cfg-token}
+SUPA_URL=${SUPA_URL:-}
+SUPA_KEY=${SUPA_KEY:-}
 
 rm -rf $ROOT/build/$TARGET
 mkdir -p $GEN $ROOT/build/$TARGET/classes $ROOT/build/$TARGET/dex $ROOT/dist
@@ -47,6 +51,8 @@ package com.shengqing.couple;
 public final class Secrets {
     public static final String KEY = "$KEY";
     public static final String TOKEN = "$TOKEN";
+    public static final String SUPA_URL = "$SUPA_URL";
+    public static final String SUPA_KEY = "$SUPA_KEY";
     private Secrets() {}
 }
 EOF
