@@ -24,7 +24,8 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/T"
         android:allowBackup="true"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name="com.shengqing.couple.MainActivity"

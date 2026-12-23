@@ -34,8 +34,68 @@ public class AdminSetPane {
         head.addView(Ui.tv(c, "管理端 · 只读", 11, Ui.SUB, false));
         root.addView(head);
 
+        // 内置服务器
+        root.addView(section(c, "内置服务器（这台手机就是服务器）"));
+        LinearLayout mine = Ui.card(c);
+        mine.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
+        boolean serve = a.sp.getBoolean("serve", true);
+        mine.addView(Ui.tv(c, "不用买、不用注册。开着它，两台手机连同一个 Wi-Fi 就能直接互看；换了网络地址会自动变。", 12, Ui.SUB, false));
+
+        LinearLayout srow = Ui.row(c);
+        srow.setPadding(0, Ui.dp(c, 10), 0, 0);
+        TextView st = Ui.tv(c, serve
+                ? (MiniServer.running() ? "● 运行中　端口 " + MiniServer.port() + "　已处理 " + MiniServer.hits() + " 次" : "● 开关开着，等应用走完启动")
+                : "○ 已关闭", 12, serve && MiniServer.running() ? Ui.OK : Ui.SUB, true);
+        st.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        srow.addView(st);
+        TextView tg = Ui.chip(c, serve ? "关掉" : "开起来", serve ? Ui.CARD2 : Ui.ACC, serve ? Ui.SUB : 0xFF2A0F17);
+        tg.setOnClickListener(v -> {
+            boolean now = a.sp.getBoolean("serve", true);
+            a.sp.edit().putBoolean("serve", !now).apply();
+            if (now) MiniServer.stop();
+            else MiniServer.start(a);
+            a.render();
+        });
+        srow.addView(tg);
+        mine.addView(srow);
+
+        String lanIp = Lan.ip();
+        TextView addr = Ui.tv(c, lanIp == null
+                ? "现在没有局域网地址（在用移动数据）——内置服务器只能在同一个 Wi-Fi 下用"
+                : "地址　http://" + lanIp + ":" + MiniServer.port(), 12, lanIp == null ? 0xFFE0A05A : Ui.TX, true);
+        addr.setPadding(0, Ui.dp(c, 8), 0, 0);
+        mine.addView(addr);
+
+        if (lanIp != null) {
+            LinearLayout arow = Ui.row(c);
+            arow.setPadding(0, Ui.dp(c, 10), 0, 0);
+            TextView cp = Ui.ghost(c, "复制地址");
+            cp.setOnClickListener(v -> {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("tongpin", "http://" + lanIp + ":" + MiniServer.port()));
+                    a.toast("地址已复制");
+                } catch (Throwable t) {
+                    a.toast("复制失败，手动记一下");
+                }
+            });
+            arow.addView(cp);
+            TextView tp = Ui.ghost(c, "测一下");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = Ui.dp(c, 8);
+            tp.setLayoutParams(lp);
+            tp.setOnClickListener(v -> a.pingTest(MiniServer.localUrl()));
+            arow.addView(tp);
+            mine.addView(arow);
+
+            TextView tip = Ui.tv(c, "两台手机装好后什么都不用填：它们会自己来读这个地址。管理端别把应用从后台划掉，划掉服务就停了。", 11, 0xFF6E6478, false);
+            tip.setPadding(0, Ui.dp(c, 10), 0, 0);
+            mine.addView(tip);
+        }
+        root.addView(mine);
+
         // 服务器
-        root.addView(section(c, "服务器"));
+        root.addView(section(c, "外部服务器（异地时用）"));
         LinearLayout card = Ui.card(c);
         card.setLayoutParams(Ui.lp(c, -1, -2, 18, 0, 18, 0));
         card.addView(Ui.tv(c, "在这里填一次，两台手机装上就自动连上，不用再输任何东西。", 12, Ui.SUB, false));

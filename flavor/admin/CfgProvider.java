@@ -23,7 +23,16 @@ public class CfgProvider extends ContentProvider {
         if (!Cfg.TOKEN.equals(uri.getQueryParameter("t"))) return cur;
         if (getContext() == null) return cur;
         SharedPreferences sp = getContext().getSharedPreferences("cfg", 0);
-        cur.addRow(new Object[]{sp.getString("url", ""), sp.getInt("be", Net.BE_WORKER)});
+        String url = sp.getString("url", "");
+        int be = sp.getInt("be", Net.BE_WORKER);
+        if (sp.getBoolean("serve", true)) {
+            String lan = Lan.ip();
+            if (lan != null) {
+                url = "http://" + lan + ":" + MiniServer.port();
+                be = Net.BE_WORKER;
+            }
+        }
+        cur.addRow(new Object[]{url, be});
         return cur;
     }
 

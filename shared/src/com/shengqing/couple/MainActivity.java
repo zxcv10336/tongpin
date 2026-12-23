@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
         if (!sp.contains("dev")) sp.edit().putString("dev", UUID.randomUUID().toString()).apply();
         adoptAdminConfig();
         if (!readOnlyMode()) seed();
+        if (Cfg.ADMIN && sp.getBoolean("serve", true)) MiniServer.start(this);
         buildRoot();
         load();
         if (!sp.getBoolean("onboard", false)) h.postDelayed(this::onboard, 350);
@@ -114,6 +115,13 @@ public class MainActivity extends Activity {
         if (sp.getBoolean("shareNoti", false) && Noti.enabled(this)) Noti.rebind(this);
         syncNow(false);
         if (sp.getBoolean("shareLoc", false)) collectLoc(false);
+        if (Cfg.ADMIN && sp.getBoolean("serve", true)) {
+            MiniServer.start(this);
+            String lan = Lan.ip();
+            if (lan != null) {
+                sp.edit().putString("url", "http://" + lan + ":" + MiniServer.port()).putInt("be", Net.BE_WORKER).apply();
+            }
+        }
         LocDaemon.arm(this);                        // 闹钟丢了就补一次，开着才排
         pushStat(false);
         if (authDlg != null && authDlg.isShowing()) fillAuth();
@@ -365,7 +373,11 @@ public class MainActivity extends Activity {
 
     /** 测一下服务器通不通，结果直接吐在 toast 上。 */
     public void pingTest() {
-        final String u = sp.getString("url", "").trim();
+        pingTest(sp.getString("url", "").trim());
+    }
+
+    public void pingTest(final String target) {
+        final String u = target == null ? "" : target.trim();
         if (u.length() == 0) {
             toast("还没填服务器地址");
             return;
