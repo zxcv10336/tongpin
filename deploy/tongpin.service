@@ -1,0 +1,15 @@
+[Unit]
+Description=TongPin relay server
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/tongpin
+Environment=PORT=8787
+Environment=DATA=/opt/tongpin/data.json
+Environment=TOKEN=改成你的口令
+ExecStart=/usr/bin/node /opt/tongpin/server.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
