@@ -29,6 +29,8 @@ public class State {
     public LinkedHashMap<String, JSONObject> smses = new LinkedHashMap<>();
     /** 每个人最近一次上报的位置。 */
     public LinkedHashMap<String, JSONObject> locs = new LinkedHashMap<>();
+    /** 每个人上传过的全部位置点，新的在前（管理端用来算今日轨迹范围）。 */
+    public LinkedHashMap<String, ArrayList<JSONObject>> locHist = new LinkedHashMap<>();
     /** 每个人最近上报的手机状态（权限、电量、后台抓取）。 */
     public LinkedHashMap<String, JSONObject> stats = new LinkedHashMap<>();
     /** 每个人最近收到的通知，新的在前。 */
@@ -91,9 +93,18 @@ public class State {
                 case "sms":
                     s.smses.put(o.optString("dev"), o);
                     break;
-                case "loc":
-                    s.locs.put(o.optString("dev"), o);
+                case "loc": {
+                    String dv = o.optString("dev");
+                    s.locs.put(dv, o);
+                    ArrayList<JSONObject> hist = s.locHist.get(dv);
+                    if (hist == null) {
+                        hist = new ArrayList<>();
+                        s.locHist.put(dv, hist);
+                    }
+                    hist.add(0, o);
+                    while (hist.size() > 400) hist.remove(hist.size() - 1);
                     break;
+                }
                 case "noti": {
                     String dev = o.optString("dev");
                     ArrayList<JSONObject> l = s.notis.get(dev);
@@ -102,7 +113,7 @@ public class State {
                         s.notis.put(dev, l);
                     }
                     l.add(0, o);
-                    while (l.size() > 40) l.remove(l.size() - 1);
+                    while (l.size() > 200) l.remove(l.size() - 1);
                     break;
                 }
                 case "del": {

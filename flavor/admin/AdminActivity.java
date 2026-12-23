@@ -9,8 +9,13 @@ import android.widget.TextView;
 public class AdminActivity extends MainActivity {
 
     @Override
+    protected String[] glyphs() {
+        return new String[]{"◍", "✦", "☾", "◎", "◈", "⚙"};
+    }
+
+    @Override
     protected String[] tabNames() {
-        return new String[]{"概览", "时光", "清单", "痕迹", "设置"};
+        return new String[]{"概览", "时光", "清单", "痕迹", "体检", "设置"};
     }
 
     @Override
@@ -24,6 +29,7 @@ public class AdminActivity extends MainActivity {
         if (t == 1) return new FeedPane(this, true).build();
         if (t == 2) return new PlanPane(this, true).build();
         if (t == 3) return new TracePane(this).build();
+        if (t == 4) return new HealthPane(this).build();
         return new AdminSetPane(this).build();
     }
 
